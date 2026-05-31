@@ -442,6 +442,13 @@ void FillPatcher<MF>::fillRK (int stage, int iteration, int ncycle,
     AMREX_ASSERT(stage > 0 && stage <= rk_order);
 
     auto const& fpc = getFPinfo();
+    if (fpc.ba_crse_patch.empty()) {
+        // A fine level can cover the entire coarse domain, so there is no
+        // coarse/fine boundary patch to interpolate.
+        mf.FillBoundary(m_fgeom.periodicity());
+        fbc(mf, 0, m_ncomp, m_nghost, time, 0);
+        return;
+    }
     if (m_cf_crse_data_tmp == nullptr) {
         m_cf_crse_data_tmp = std::make_unique<MF>
             (detail::make_mf_crse_patch<MF>(fpc, m_ncomp));
