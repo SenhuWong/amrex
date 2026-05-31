@@ -34,7 +34,8 @@ struct SundialsUserData {
     // Post stage and step actions
     std::function<int(amrex::Real, N_Vector, void*)> post_stage;
     std::function<int(amrex::Real, N_Vector, void*)> post_step;
-
+    std::function<int(amrex::Real, N_Vector, N_Vector, amrex::Real, void*)> post_iter;
+    
     // Post fast stage and step actions
     std::function<int(amrex::Real, N_Vector, void*)> post_fast_stage;
     std::function<int(amrex::Real, N_Vector, void*)> post_fast_step;
@@ -43,41 +44,56 @@ struct SundialsUserData {
 namespace SundialsUserFun {
     static int f (amrex::Real t, N_Vector y_data, N_Vector y_rhs, void *user_data) {
         SundialsUserData* udata = static_cast<SundialsUserData*>(user_data);
+        std::cout << "calling f\n";
         return udata->f(t, y_data, y_rhs, user_data);
     }
 
     static int fi (amrex::Real t, N_Vector y_data, N_Vector y_rhs, void *user_data) {
         SundialsUserData* udata = static_cast<SundialsUserData*>(user_data);
+        std::cout << "calling fi\n";
         return udata->fi(t, y_data, y_rhs, user_data);
     }
 
     static int fe (amrex::Real t, N_Vector y_data, N_Vector y_rhs, void *user_data) {
         SundialsUserData* udata = static_cast<SundialsUserData*>(user_data);
+        std::cout << "calling fe\n";
         return udata->fe(t, y_data, y_rhs, user_data);
     }
 
     static int ff (amrex::Real t, N_Vector y_data, N_Vector y_rhs, void *user_data) {
         SundialsUserData* udata = static_cast<SundialsUserData*>(user_data);
+        std::cout << "calling ff\n";
         return udata->ff(t, y_data, y_rhs, user_data);
     }
 
     static int post_stage (amrex::Real t, N_Vector y_data, void *user_data) {
         SundialsUserData* udata = static_cast<SundialsUserData*>(user_data);
+        std::cout << "calling post_stage\n";
         return udata->post_stage(t, y_data, user_data);
     }
 
     static int post_step (amrex::Real t, N_Vector y_data, void *user_data) {
         SundialsUserData* udata = static_cast<SundialsUserData*>(user_data);
+        std::cout << "calling post_step\n";
         return udata->post_step(t, y_data, user_data);
+    }
+
+    static int post_iter (amrex::Real t, N_Vector y_data, N_Vector y_rhs,
+                        amrex::Real res_norm, void *user_data) {
+        SundialsUserData* udata = static_cast<SundialsUserData*>(user_data);
+        std::cout << "calling post_iter\n";
+        return udata->post_iter(t, y_data, y_rhs, res_norm, user_data);
     }
 
     static int post_fast_stage (amrex::Real t, N_Vector y_data, void *user_data) {
         SundialsUserData* udata = static_cast<SundialsUserData*>(user_data);
+        std::cout << "calling post_fast_stage\n";
         return udata->post_fast_stage(t, y_data, user_data);
     }
 
     static int post_fast_step (amrex::Real t, N_Vector y_data, void *user_data) {
         SundialsUserData* udata = static_cast<SundialsUserData*>(user_data);
+        std::cout << "calling post_fast_step\n";
         return udata->post_fast_step(t, y_data, user_data);
     }
 }
@@ -85,7 +101,7 @@ namespace SundialsUserFun {
 template<class T>
 class SundialsIntegrator : public IntegratorBase<T>
 {
-private:
+public:
     using BaseT = IntegratorBase<T>;
 
     // Method type: ERK, DIRK, IMEX-RK, EX-MRI, IM-MRI, IMEX-MRI
@@ -185,7 +201,7 @@ private:
 
         // Set integrator tolerances
         ARKStepSStolerances(arkode_mem, BaseT::rel_tol, BaseT::abs_tol);
-
+        ARKStepSetMaxNonlinIters(arkode_mem, 20);
         // Create and attach linear solver for implicit methods
         if (type == "DIRK" || type == "IMEX-RK") {
             LS = SUNLinSol_SPGMR(y_data, SUN_PREC_NONE, 0, sunctx);
@@ -195,6 +211,8 @@ private:
         // Set post stage and step function
         ARKStepSetPostprocessStageFn(arkode_mem, SundialsUserFun::post_stage);
         ARKStepSetPostprocessStepFn(arkode_mem, SundialsUserFun::post_step);
+        ARKStepSetMinStep(arkode_mem, 1.0e-20);
+
     }
 
     void SetupMRI (amrex::Real time, N_Vector y_data)
@@ -218,7 +236,7 @@ private:
                 ARKStepSetTableName(arkode_fast_mem, fast_method.c_str(), "ARKODE_ERK_NONE");
             }
 
-            fast_LS = SUNLinSol_SPGMR(y_data, SUN_PREC_NONE, 0, sunctx);
+            fast_LS = SUNLinSol_SPGMR(y_data, SUN_PREC_NONE, 100, sunctx);
             ARKStepSetLinearSolver(arkode_fast_mem, fast_LS, nullptr);
         }
 
@@ -497,6 +515,20 @@ public:
             return 0;
         };
 
+        udata.post_iter = [&](amrex::Real time, N_Vector y_data, N_Vector y_rhs,
+                              amrex::Real res,
+                              void * /* user_data */) -> int {
+
+            T S_data;
+            unpack_vector(y_data, S_data);
+            
+            T S_rhs;
+            unpack_vector(y_rhs, S_rhs);
+            BaseT::post_iter_action(S_data, S_rhs, res, time);
+
+            return 0;
+        };
+
         udata.post_fast_stage = [&](amrex::Real time, N_Vector y_data,
                                     void * /* user_data */) -> int {
 
@@ -545,14 +577,17 @@ public:
     {
         amrex::Real tout = time + dt;
         amrex::Real tret;
-
+        std::cout << "Wrapping data\n";
         N_Vector y_old = wrap_data(S_old);
         N_Vector y_new = wrap_data(S_new);
-
+        
         if (use_ark) {
+            std::cout << "using ark\n";
             ARKStepReset(arkode_mem, time, y_old); // should probably resize
             ARKStepSetFixedStep(arkode_mem, dt);
+            std::cout << "setting dt to be " << dt << "\n";
             int flag = ARKStepEvolve(arkode_mem, tout, y_new, &tret, ARK_ONE_STEP);
+            std::cout << "end of arkstepevolve\n";
             AMREX_ALWAYS_ASSERT(flag >= 0);
         }
         else if (use_mri) {

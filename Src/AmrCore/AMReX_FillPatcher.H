@@ -414,17 +414,24 @@ void FillPatcher<MF>::storeRKCoarseData (Real /*time*/, Real dt, MF const& S_old
     BL_PROFILE("FillPatcher::storeRKCoarseData()");
     m_dt_coarse = dt;
     m_cf_crse_data.resize(order+1);
-
     auto const& fpc = getFPinfo();
-
+    if(fpc.ba_crse_patch.size()==0)
+    {
+        return;
+    }
+    int temp_count = 0;
     for (auto& tmf : m_cf_crse_data) {
+        // std::cout << "temp_count:" << temp_count++ << "\n";
         tmf.first = std::numeric_limits<Real>::lowest(); // because we don't need it
+        // std::cout << "before makemfcrsepatch\n";
         tmf.second = std::make_unique<MF>(detail::make_mf_crse_patch<MF>(fpc, m_ncomp));
     }
+    // std::cout << "after making unique MF\n";
     m_cf_crse_data[0].second->ParallelCopy(S_old, m_cgeom.periodicity());
     for (std::size_t i = 0; i < order; ++i) {
         m_cf_crse_data[i+1].second->ParallelCopy(RK_k[i], m_cgeom.periodicity());
     }
+    // std::cout << "after ParallelCopy()\n";
 }
 
 template <typename MF>

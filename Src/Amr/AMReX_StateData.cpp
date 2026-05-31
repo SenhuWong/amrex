@@ -57,6 +57,7 @@ StateData::StateData (StateData&& rhs) noexcept
       old_time(rhs.old_time),
       new_data(std::move(rhs.new_data)),
       old_data(std::move(rhs.old_data)),
+      old_old_data(std::move(rhs.old_old_data)),
       arena(rhs.arena)
 {
 }
@@ -84,6 +85,15 @@ StateData::operator= (StateData const& rhs)
         MultiFab::Copy(*old_data, *rhs.old_data, 0, 0, desc->nComp(),desc->nExtra());
     } else {
         old_data.reset();
+    }
+
+    if (rhs.old_old_data) {
+        old_old_data = std::make_unique<MultiFab>(grids,dmap,desc->nComp(),desc->nExtra(),
+                                              MFInfo().SetTag("StateData").SetArena(arena),
+                                              *m_factory);
+        MultiFab::Copy(*old_old_data, *rhs.old_old_data, 0, 0, desc->nComp(),desc->nExtra());
+    } else {
+        old_old_data.reset();
     }
     return *this;
 }
@@ -132,6 +142,7 @@ StateData::define (const Box&             p_domain,
                                           MFInfo().SetTag("StateData").SetArena(arena),
                                           *m_factory);
     old_data.reset();
+    old_old_data.reset();
 }
 
 void

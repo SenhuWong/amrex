@@ -256,34 +256,43 @@ void RK4 (MF& Uold, MF& Unew, Real time, Real dt, F const& frhs, FB const& fillb
 
     // RK4 stage 1
     fillbndry(1, Uold, time);
+    // std::cout << "after fillbndry1\n";
     frhs(1, rkk[0], Uold, time, dt/Real(6.));
     // Unew = Uold + k1 * dt/2
     detail::rk_update(Unew, Uold, rkk[0], Real(0.5)*dt);
     post_stage(1, Unew);
+    // std::cout << "post stage1\n";
 
     // RK4 stage 2
     Real t_half = time + Real(0.5)*dt;
     fillbndry(2, Unew, t_half);
+    // std::cout << "after fillbndry2\n";
     frhs(2, rkk[1], Unew, t_half, dt/Real(3.));
     // Unew = Uold + k2 * dt/2
     detail::rk_update(Unew, Uold, rkk[1], Real(0.5)*dt);
     post_stage(2, Unew);
+    // std::cout << "post stage2\n";
 
     // RK4 stage 3
     fillbndry(3, Unew, t_half);
+    // std::cout << "after fillbndry3\n";
     frhs(3, rkk[2], Unew, t_half, dt/Real(3.));
     // Unew = Uold + k3 * dt;
     detail::rk_update(Unew, Uold, rkk[2], dt);
     post_stage(3, Unew);
+    // std::cout << "post stage3\n";
 
     // RK4 stage 4
     fillbndry(4, Unew, time+dt);
+    // std::cout << "after fillbndry4\n";
     frhs(4, rkk[3], Unew, time+dt, dt/Real(6.));
     // Unew = Uold + (k1/6 + k2/3 + k3/3 + k4/6) * dt
     detail::rk4_update_4(Unew, Uold, rkk, Real(1./6.)*dt);
     post_stage(4, Unew);
-
+    // std::cout << "post stage4\n";
+    
     store_crse_data(rkk);
+    // std::cout << "End of RK\n";
 }
 
 }

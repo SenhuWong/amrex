@@ -727,6 +727,35 @@ FillPatchIterator::FillPatchIterator (AmrLevel& amrlevel,
 #endif
 }
 
+
+FillPatchIterator::FillPatchIterator (AmrLevel& amrlevel,
+                                      MultiFab& leveldata,
+                                      int       boxGrow,
+                                      Real      time,
+                                      int       idx,
+                                      int       scomp,
+                                      int       ncomp,
+                                      InterpBase* mapper)
+    :
+    MFIter(leveldata),
+    m_amrlevel(&amrlevel),
+    m_leveldata(&leveldata),
+    m_ncomp(ncomp)
+{
+    BL_ASSERT(scomp >= 0);
+    BL_ASSERT(ncomp >= 1);
+    BL_ASSERT(AmrLevel::desc_lst[idx].inRange(scomp,ncomp));
+    BL_ASSERT(0 <= idx && idx < AmrLevel::desc_lst.size());
+
+    MFIter::depth = 0;
+    Initialize(boxGrow,time,idx,scomp,ncomp,mapper);
+
+#ifdef BL_USE_TEAM
+    ParallelDescriptor::MyTeam().MemoryBarrier();
+#endif
+}
+
+
 namespace {
 bool
 NeedToTouchUpPhysCorners (const Geometry& geom)
@@ -1097,6 +1126,120 @@ FillPatchIterator::Initialize (int  boxGrow,
 }
 
 void
+FillPatchIterator::Initialize (int  boxGrow,
+                               Real time,
+                               int  idx,
+                               int  scomp,
+                               int  ncomp,
+                               InterpBase* mapper)
+{
+    BL_PROFILE("FillPatchIterator::Initialize");
+
+    BL_ASSERT(scomp >= 0);
+    BL_ASSERT(ncomp >= 1);
+    BL_ASSERT(0 <= idx && idx < AmrLevel::desc_lst.size());
+
+    const StateDescriptor& desc = AmrLevel::desc_lst[idx];
+
+    m_ncomp = ncomp;
+    m_range = desc.sameInterps(scomp,ncomp);
+
+    m_fabs.define(m_leveldata->boxArray(),m_leveldata->DistributionMap(),
+                  m_ncomp,boxGrow,MFInfo(),m_leveldata->Factory());
+
+    const Geometry& geom = m_amrlevel->Geom();
+
+    m_fabs.setDomainBndry(std::numeric_limits<Real>::quiet_NaN(), geom);
+
+    const IndexType& boxType = m_leveldata->boxArray().ixType();
+    const int level = m_amrlevel->level;
+
+    for (int i = 0, DComp = 0; i < static_cast<int>(m_range.size()); i++)
+    {
+        const int SComp = m_range[i].first;
+        const int NComp = m_range[i].second;
+
+        if (level == 0)
+        {
+            FillFromLevel0(time, idx, SComp, DComp, NComp);
+        }
+        else
+        {
+            if (level == 1 ||
+                amrex::ProperlyNested(m_amrlevel->crse_ratio,
+                                      m_amrlevel->parent->blockingFactor(m_amrlevel->level),
+                                      boxGrow, boxType, mapper))
+            {
+                FillFromTwoLevels(time, idx, SComp, DComp, NComp, mapper);
+            } else {
+
+#if defined(AMREX_USE_EB) || defined(AMREX_USE_GPU)
+#  if defined(AMREX_USE_EB) && !defined(AMREX_USE_GPU)
+                if (EB2::TopIndexSpaceIfPresent())
+#  endif
+                {
+                    IntVect new_blocking_factor = AmrLevel::ProperBlockingFactor
+                        (*m_amrlevel, boxGrow, boxType, desc, SComp);
+                    amrex::Print() << "WARNING: Grids are not properly nested. Consider using amr.blocking_factor = "
+                                   << AMREX_D_TERM(new_blocking_factor[0],
+                                         << " " << new_blocking_factor[1],
+                                         << " " << new_blocking_factor[2])
+                                   << "\n";
+                    amrex::Abort("Grids must be properly nested for EB or GPU");
+                }
+#endif
+
+                static bool first = true;
+                if (first) {
+                    first = false;
+                    if (ParallelDescriptor::IOProcessor() && amrex::Verbose()) {
+                        IntVect new_blocking_factor = AmrLevel::ProperBlockingFactor
+                            (*m_amrlevel, boxGrow, boxType, desc, SComp);
+                        amrex::Print() << "WARNING: Grids are not properly nested.  We might have to use\n"
+                                       << "         two coarse levels to do fillpatch.  Consider using\n";
+                        if (new_blocking_factor < IntVect{AMREX_D_DECL(128,128,128)}) {
+                            amrex::Print() << "         amr.blocking_factor=" << new_blocking_factor << "\n";
+                        } else {
+                            amrex::Print() << "         larger amr.blocking_factor.\n";
+                        }
+                    }
+                }
+
+                auto* fph = new FillPatchIteratorHelper(*m_amrlevel,
+                                                        *m_leveldata,
+                                                        boxGrow,
+                                                        time,
+                                                        idx,
+                                                        SComp,
+                                                        NComp,
+                                                        desc.interp(SComp));
+
+#ifdef AMREX_USE_OMP
+#pragma omp parallel
+#endif
+                for (MFIter mfi(m_fabs); mfi.isValid(); ++mfi)
+                {
+                    fph->fill(m_fabs[mfi],DComp,mfi.index());
+                }
+
+                delete fph;
+            }
+        }
+
+        DComp += NComp;
+    }
+    //
+    // Call hack to touch up fillPatched data.
+    //
+    m_amrlevel->set_preferred_boundary_values(m_fabs,
+                                             idx,
+                                             scomp,
+                                             0,
+                                             ncomp,
+                                             time);
+}
+
+void
 FillPatchIterator::FillFromLevel0 (Real time, int idx, int scomp, int dcomp, int ncomp)
 {
     BL_PROFILE("FillPatchIterator::FillFromLevel0()");
@@ -1153,6 +1296,47 @@ FillPatchIterator::FillFromTwoLevels (Real time, int idx, int scomp, int dcomp, 
                               physbcf_fine, scomp,
                               crse_level.fineRatio(),
                               desc.interp(scomp),
+                              desc.getBCs(),scomp);
+}
+
+void
+FillPatchIterator::FillFromTwoLevels (Real time, int idx, int scomp, int dcomp, int ncomp, InterpBase* mapper)
+{
+    BL_PROFILE("FillPatchIterator::FillFromTwoLevels()");
+    int ilev_fine = m_amrlevel->level;
+    int ilev_crse = ilev_fine-1;
+
+    BL_ASSERT(ilev_crse >= 0);
+
+    AmrLevel& fine_level = *m_amrlevel;
+    AmrLevel& crse_level = m_amrlevel->parent->getLevel(ilev_crse);
+
+    const Geometry& geom_fine = fine_level.geom;
+    const Geometry& geom_crse = crse_level.geom;
+
+    Vector<MultiFab*> smf_crse;
+    Vector<Real> stime_crse;
+    StateData& statedata_crse = crse_level.state[idx];
+    statedata_crse.getData(smf_crse,stime_crse,time);
+    StateDataPhysBCFunct physbcf_crse(statedata_crse,scomp,geom_crse);
+
+    Vector<MultiFab*> smf_fine;
+    Vector<Real> stime_fine;
+    StateData& statedata_fine = fine_level.state[idx];
+    statedata_fine.getData(smf_fine,stime_fine,time);
+    StateDataPhysBCFunct physbcf_fine(statedata_fine,scomp,geom_fine);
+
+    const StateDescriptor& desc = AmrLevel::desc_lst[idx];
+
+    amrex::FillPatchTwoLevels(m_fabs, time,
+                              smf_crse, stime_crse,
+                              smf_fine, stime_fine,
+                              scomp, dcomp, ncomp,
+                              geom_crse, geom_fine,
+                              physbcf_crse, scomp,
+                              physbcf_fine, scomp,
+                              crse_level.fineRatio(),
+                              mapper,
                               desc.getBCs(),scomp);
 }
 
@@ -2197,6 +2381,25 @@ AmrLevel::FillPatch (AmrLevel& amrlevel,
     BL_ASSERT(dcomp+ncomp-1 <= leveldata.nComp());
     BL_ASSERT(leveldata.nGrowVect().allGE(boxGrow));
     FillPatchIterator fpi(amrlevel, leveldata, boxGrow, time, index, scomp, ncomp);
+    const MultiFab& mf_fillpatched = fpi.get_mf();
+    MultiFab::Copy(leveldata, mf_fillpatched, 0, dcomp, ncomp, boxGrow);
+}
+
+void
+AmrLevel::FillPatch (AmrLevel& amrlevel,
+                     MultiFab& leveldata,
+                     int       boxGrow,
+                     Real      time,
+                     int       index,
+                     int       scomp,
+                     int       ncomp,
+                     int       dcomp,
+                     InterpBase* mapper)
+{
+    BL_PROFILE("AmrLevel::FillPatch()");
+    BL_ASSERT(dcomp+ncomp-1 <= leveldata.nComp());
+    BL_ASSERT(leveldata.nGrowVect().allGE(boxGrow));
+    FillPatchIterator fpi(amrlevel, leveldata, boxGrow, time, index, scomp, ncomp, mapper);
     const MultiFab& mf_fillpatched = fpi.get_mf();
     MultiFab::Copy(leveldata, mf_fillpatched, 0, dcomp, ncomp, boxGrow);
 }

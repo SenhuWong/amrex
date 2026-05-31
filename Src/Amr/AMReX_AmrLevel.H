@@ -403,6 +403,16 @@ public:
                            int       scomp,
                            int       ncomp,
                            int       dcomp=0);
+    
+    static void FillPatch (AmrLevel& amrlevel,
+                           MultiFab& leveldata,
+                           int       boxGrow,
+                           Real      time,
+                           int       index,
+                           int       scomp,
+                           int       ncomp,
+                           int       dcomp,
+                           InterpBase* mapper);
 
     static void FillPatchAdd (AmrLevel& amrlevel,
                               MultiFab& leveldata,
@@ -495,7 +505,7 @@ protected:
 
     Vector<std::unique_ptr<FillPatcher<MultiFab>>> m_fillpatcher;
 
-private:
+protected:
 
     template <std::size_t order>
     void storeRKCoarseData (int state_type, Real time, Real dt,
@@ -504,7 +514,7 @@ private:
 
     void FillRKPatch (int state_index, MultiFab& S, Real time,
                       int stage, int iteration, int ncycle);
-
+private:
     mutable BoxArray      edge_grids[AMREX_SPACEDIM];  // face-centered grids
     mutable BoxArray      nodal_grids;              // all nodal grids
 };
@@ -532,12 +542,27 @@ class FillPatchIterator
                        int       idx,
                        int       scomp,
                        int       ncomp);
+    FillPatchIterator (AmrLevel& amrlevel,
+                       MultiFab& leveldata,
+                       int       boxGrow,
+                       Real      time,
+                       int       idx,
+                       int       scomp,
+                       int       ncomp,
+                       InterpBase* mapper);
 
     void Initialize (int  boxGrow,
                      Real time,
                      int  idx,
                      int  scomp,
                      int  ncomp);
+    
+    void Initialize (int  boxGrow,
+                     Real time,
+                     int  idx,
+                     int  scomp,
+                     int  ncomp,
+                    InterpBase* mapper);
 
     FArrayBox& operator() () noexcept { return m_fabs[MFIter::index()]; }
 
@@ -549,6 +574,7 @@ private:
 
     void FillFromLevel0 (Real time, int idx, int scomp, int dcomp, int ncomp);
     void FillFromTwoLevels (Real time, int idx, int scomp, int dcomp, int ncomp);
+    void FillFromTwoLevels (Real time, int idx, int scomp, int dcomp, int ncomp, InterpBase* mapper);
 
     //
     // The data.
@@ -673,8 +699,62 @@ void AmrLevel::storeRKCoarseData (int state_type, Real time, Real dt,
          parent->boxArray(level), parent->DistributionMap(level),
          parent->Geom(level),
          IntVect(desc.nExtra()), desc.nComp(), desc.interp(0));
+    
+         // Debug 打印细节：
+// {
+//     std::cout << "=== Debug FillPatcher Construction ===\n";
 
+//     const auto& ba_fine = parent->boxArray(level+1);
+//     const auto& ba_coarse = parent->boxArray(level);
+//     std::cout << "Level " << level+1 << " (fine) BoxArray size: " << ba_fine.size() << "\n";
+//     for (int i = 0; i < ba_fine.size(); ++i) {
+//         std::cout << "  fine box[" << i << "] = " << ba_fine[i] << "\n";
+//     }
+//     std::cout << "Level " << level << " (coarse) BoxArray size: " << ba_coarse.size() << "\n";
+//     for (int i = 0; i < ba_coarse.size(); ++i) {
+//         std::cout << "  coarse box[" << i << "] = " << ba_coarse[i] << "\n";
+//     }
+
+//     const auto& dm_fine = parent->DistributionMap(level+1);
+//     const auto& dm_coarse = parent->DistributionMap(level);
+//     std::cout << "Level " << level+1 << " DistributionMap size: " << dm_fine.size() << "\n";
+//     std::cout << "Level " << level << " DistributionMap size: " << dm_coarse.size() << "\n";
+
+//     const auto& geom_fine = parent->Geom(level+1);
+//     const auto& geom_coarse = parent->Geom(level);
+//     std::cout << "Geom fine ProbLo: " << geom_fine.ProbLo() << "\n";
+//     std::cout << "Geom fine ProbHi: " << geom_fine.ProbHi() << "\n";
+//     std::cout << "Geom fine CellSize: " << geom_fine.CellSize() << "\n";
+
+//     std::cout << "Geom coarse ProbLo: " << geom_coarse.ProbLo() << "\n";
+//     std::cout << "Geom coarse ProbHi: " << geom_coarse.ProbHi() << "\n";
+//     std::cout << "Geom coarse CellSize: " << geom_coarse.CellSize() << "\n";
+
+//     std::cout << "desc.nExtra(): " << desc.nExtra() << "\n";
+//     std::cout << "desc.nComp(): " << desc.nComp() << "\n";
+//     std::cout << "desc.interp(0) ptr: " << static_cast<const void*>(desc.interp(0)) << "\n";
+
+//     std::cout << "=== End Debug FillPatcher Construction ===\n";
+// }
+    // std::cout << parent->boxArray(level+1).size() << "," << parent->boxArray(level).size() << "\n";
+    // std::cout << parent->DistributionMap(level+1).size() << "," << parent->DistributionMap(level).size() << "\n";
+    // std::cout << parent->Geom(level+1).ProbLo()[0] << "," << parent->Geom(level+1).ProbLo()[1] << "," << parent->Geom(level).ProbLo()[0] << "," << parent->Geom(level).ProbLo()[1]<< "\n";
+    // std::cout << desc.nExtra() << "," << desc.nComp() << "," << desc.interp(0) << "\n";
+    // std::cout << "after construction of fillpatcher\n";
+    // for (MFIter mfi(S_old); mfi.isValid(); ++mfi)
+    // {
+    //     std::cout << "S_old:" << S_old[mfi].loVect()[0] << "," << S_old[mfi].loVect()[1] << " to "
+    //             << S_old[mfi].hiVect()[0] << "," << S_old[mfi].hiVect()[1] << "\n";
+    // }
+    // for (std::size_t i = 0; i < order; ++i) {
+    // // std::cout << "rkk[" << i << "] valid boxes:\n";
+    // // for (MFIter mfi(rkk[i]); mfi.isValid(); ++mfi) {
+    // //     std::cout << "rkk[" << i << "]:" << rkk[i][mfi].loVect()[0] << "," << rkk[i][mfi].loVect()[1]
+    // //               << " to " << rkk[i][mfi].hiVect()[0] << "," << rkk[i][mfi].hiVect()[1] << "\n";
+    // }
+// }
     fillpatcher->storeRKCoarseData(time, dt, S_old, rkk);
+    std::cout << "End of storeRKCoarseData\n";
 }
 
 

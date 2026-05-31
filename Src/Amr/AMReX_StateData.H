@@ -344,6 +344,16 @@ public:
     const MultiFab& oldData () const noexcept { BL_ASSERT(old_data != nullptr); return *old_data; }
 
     /**
+    * \brief Returns the old data.
+    */
+    MultiFab& oldoldData () noexcept { BL_ASSERT(old_old_data != nullptr); return *old_old_data; }
+
+    /**
+    * \brief Returns the old data.
+    */
+    const MultiFab& oldoldData () const noexcept { BL_ASSERT(old_old_data != nullptr); return *old_old_data; }
+
+    /**
     * \brief Returns the FAB of new data at grid index `i'.
     *
     * \param i
@@ -438,6 +448,9 @@ private:
 
     //! Pointer to previous time data.
     std::unique_ptr<MultiFab> old_data;
+
+    //! Pointer to pre-previous time data(hack for dual-lusgs)
+    std::unique_ptr<MultiFab> old_old_data;
 
     //! Arena we should use for allocating the data.
     Arena* arena{nullptr};

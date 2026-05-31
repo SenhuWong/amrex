@@ -196,7 +196,7 @@ protected:
      * the computed state just after it is computed
      */
     std::function<void (T&, amrex::Real)> post_step_action;
-
+    std::function<void (T&,T&, amrex::Real, amrex::Real)> post_iter_action;
     /**
      * \brief The post_stage_action function is called by the integrator on
      * the computed stage just after it is computed
@@ -250,12 +250,12 @@ protected:
     /**
      * \brief Relative tolerance for adaptive time stepping (Real)
      */
-    amrex::Real rel_tol = 1.0e-4;
+    amrex::Real rel_tol = 1.0e-2;
 
     /**
      * \brief Absolute tolerance for adaptive time stepping (Real)
      */
-    amrex::Real abs_tol = 1.0e-9;
+    amrex::Real abs_tol = 1.0e-2;
 
     /**
      * \brief Relative tolerance for adaptive time stepping at the fast time
@@ -302,6 +302,11 @@ public:
     void set_post_step_action (std::function<void (T&, amrex::Real)> A)
     {
         post_step_action = A;
+    }
+
+    void set_post_iter_action (std::function<void (T&, T&, amrex::Real, amrex::Real)> A)
+    {
+        post_iter_action = A;
     }
 
     void set_post_fast_stage_action (std::function<void (T&, amrex::Real)> A)

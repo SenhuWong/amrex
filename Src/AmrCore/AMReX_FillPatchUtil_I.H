@@ -312,6 +312,12 @@ namespace detail {
                                       int> = 0>
     MF make_mf_crse_patch (FabArrayBase::FPinfo const& fpc, int ncomp)
     {
+        // for (int i = 0; i < fpc.ba_crse_patch.size(); ++i) {
+        //     std::cout << "  box[" << i << "] = " << fpc.ba_crse_patch[i] << "\n";
+        // }
+        // for (int i = 0; i < fpc.ba_fine_patch.size(); ++i) {
+        //     std::cout << "  fine_patch[" << i << "] = " << fpc.ba_fine_patch[i] << "\n";
+        // }
         MF mf_crse_patch(fpc.ba_crse_patch, fpc.dm_patch, ncomp, 0, MFInfo(),
                          *fpc.fact_crse_patch);
         return mf_crse_patch;
@@ -390,6 +396,13 @@ namespace detail {
                                       int> = 0>
     MF make_mf_crse_patch (FabArrayBase::FPinfo const& fpc, int ncomp)
     {
+        std::cout << "make_mf_crse_patch(fpc,ncomp) called\n";
+        std::cout << "ba_crse_patch size = " << fpc.ba_crse_patch.size() << "\n";
+std::cout << "dm_patch size = " << fpc.dm_patch.size() << "\n";
+
+for (int i = 0; i < fpc.ba_crse_patch.size(); ++i) {
+    std::cout << "  box[" << i << "] = " << fpc.ba_crse_patch[i] << "\n";
+}
         return MF(fpc.ba_crse_patch, fpc.dm_patch, ncomp, 0);
     }
 
